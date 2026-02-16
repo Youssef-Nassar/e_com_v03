@@ -1,9 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { RedisClientType } from 'redis';
 
 @Injectable()
 export class OrdersService {
-    constructor(private prisma: PrismaService) { }
+    constructor(
+        private prisma: PrismaService,
+        @Inject('REDIS_CLIENT') private redis: RedisClientType,
+    ) { }
 
     async create(userId: number) {
         const cart = await this.prisma.cart.findUnique({
@@ -43,20 +47,43 @@ export class OrdersService {
             where: { cartId: cart.id },
         });
 
+        await this.redis.del(`orders:${userId}`);
+        await this.redis.del(`cart:${userId}`);
+
         return order;
     }
 
-    findAll(userId: number) {
-        return this.prisma.order.findMany({
+    async findAll(userId: number) {
+        const cached = await this.redis.get(`orders:${userId}`);
+        if (cached) {
+            return JSON.parse(cached);
+        }
+
+        const orders = await this.prisma.order.findMany({
             where: { userId },
             include: { items: true },
         });
+
+        await this.redis.set(`orders:${userId}`, JSON.stringify(orders), { EX: 300 });
+
+        return orders;
     }
 
-    findOne(id: string) {
-        return this.prisma.order.findUnique({
+    async findOne(id: string) {
+        const cached = await this.redis.get(`order:${id}`);
+        if (cached) {
+            return JSON.parse(cached);
+        }
+
+        const order = await this.prisma.order.findUnique({
             where: { id },
             include: { items: true },
         });
+
+        if (order) {
+            await this.redis.set(`order:${id}`, JSON.stringify(order), { EX: 300 });
+        }
+
+        return order;
     }
 }

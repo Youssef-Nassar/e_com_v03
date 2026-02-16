@@ -1,11 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import type { RedisClientType } from 'redis';
 
 @Injectable()
 export class CartService {
-    constructor(private prisma: PrismaService) { }
+    constructor(
+        private prisma: PrismaService,
+        @Inject('REDIS_CLIENT') private redis: RedisClientType,
+    ) { }
 
     async getCart(userId: number) {
+        const cached = await this.redis.get(`cart:${userId}`);
+        if (cached) {
+            return JSON.parse(cached);
+        }
+
         let cart = await this.prisma.cart.findUnique({
             where: { userId },
             include: {
@@ -26,6 +35,8 @@ export class CartService {
             });
         }
 
+        await this.redis.set(`cart:${userId}`, JSON.stringify(cart), { EX: 300 });
+
         return cart;
     }
 
@@ -44,35 +55,50 @@ export class CartService {
             where: { cartId: cart.id, productId },
         });
 
+        let result;
+
         if (existingItem) {
-            return this.prisma.cartItem.update({
+            result = await this.prisma.cartItem.update({
                 where: { id: existingItem.id },
                 data: { quantity: existingItem.quantity + quantity },
                 include: { product: true },
             });
+        } else {
+            result = await this.prisma.cartItem.create({
+                data: {
+                    cartId: cart.id,
+                    productId,
+                    quantity,
+                },
+                include: { product: true },
+            });
         }
 
-        return this.prisma.cartItem.create({
-            data: {
-                cartId: cart.id,
-                productId,
-                quantity,
-            },
-            include: { product: true },
-        });
+        await this.redis.del(`cart:${userId}`);
+
+        return result;
     }
 
-    updateItem(id: string, quantity: number) {
-        return this.prisma.cartItem.update({
+    async updateItem(id: string, quantity: number) {
+        const item = await this.prisma.cartItem.update({
             where: { id },
             data: { quantity },
-            include: { product: true },
+            include: { product: true, cart: true },
         });
+
+        await this.redis.del(`cart:${item.cart.userId}`);
+
+        return item;
     }
 
-    removeItem(id: string) {
-        return this.prisma.cartItem.delete({
+    async removeItem(id: string) {
+        const item = await this.prisma.cartItem.delete({
             where: { id },
+            include: { cart: true },
         });
+
+        await this.redis.del(`cart:${item.cart.userId}`);
+
+        return item;
     }
 }
