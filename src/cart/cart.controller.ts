@@ -1,18 +1,20 @@
-import { Controller, Get, Post, Patch, Delete, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, UseGuards, Req } from '@nestjs/common';
 import { CartService } from './cart.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@UseGuards(JwtAuthGuard)
 @Controller('cart')
 export class CartController {
     constructor(private cartService: CartService) { }
 
     @Get()
-    getCart(@Query('userId') userId: string) {
-        return this.cartService.getCart(+userId);
+    getCart(@Req() req) {
+        return this.cartService.getCart(req.user.id);
     }
 
     @Post('add')
-    addItem(@Body() body: { userId: number; productId: string; quantity: number }) {
-        return this.cartService.addItem(body.userId, body.productId, body.quantity);
+    addItem(@Req() req, @Body() body: { productId: string; quantity: number }) {
+        return this.cartService.addItem(req.user.id, body.productId, body.quantity);
     }
 
     @Patch('item/:id')

@@ -1,18 +1,20 @@
-import { Controller, Get, Post, Param, Body, Query } from '@nestjs/common';
+import { Controller, Get, Post, Param, UseGuards, Req } from '@nestjs/common';
 import { OrdersService } from './orders.service';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 
+@UseGuards(JwtAuthGuard)
 @Controller('orders')
 export class OrdersController {
     constructor(private ordersService: OrdersService) { }
 
     @Post()
-    create(@Body() body: { userId: number }) {
-        return this.ordersService.create(body.userId);
+    create(@Req() req) {
+        return this.ordersService.create(req.user.id);
     }
 
     @Get()
-    findAll(@Query('userId') userId: string) {
-        return this.ordersService.findAll(+userId);
+    findAll(@Req() req) {
+        return this.ordersService.findAll(req.user.id);
     }
 
     @Get(':id')

@@ -1,18 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RedisClientType } from 'redis';
+import { CustomLogger } from '../logger/custom-logger.service';
 
 @Injectable()
 export class ProductsService {
+    private logger = new CustomLogger('ProductsService');
+
     constructor(
         private prisma: PrismaService,
         @Inject('REDIS_CLIENT') private redis: RedisClientType,
     ) { }
 
-    create(data: { name: string; description: string; price: number; stock: number; categoryId: number }) {
-        return this.prisma.product.create({
+    async create(data: { name: string; description: string; price: number; stock: number; categoryId: number }) {
+        this.logger.log(`Creating product: ${data.name}`);
+
+        const product = await this.prisma.product.create({
             data,
         });
+
+        this.logger.log(`Product created - productId: ${product.id}`);
+        return product;
     }
 
     async findAll() {
@@ -49,6 +57,8 @@ export class ProductsService {
     }
 
     async update(id: string, data: { name?: string; description?: string; price?: number; stock?: number; categoryId?: number }) {
+        this.logger.log(`Updating product - productId: ${id}`);
+
         const product = await this.prisma.product.update({
             where: { id },
             data,
@@ -57,10 +67,13 @@ export class ProductsService {
         await this.redis.del(`product:${id}`);
         await this.redis.del('products:all');
 
+        this.logger.log(`Product updated - productId: ${id}`);
         return product;
     }
 
     async remove(id: string) {
+        this.logger.log(`Deleting product - productId: ${id}`);
+
         const product = await this.prisma.product.delete({
             where: { id },
         });
@@ -68,6 +81,7 @@ export class ProductsService {
         await this.redis.del(`product:${id}`);
         await this.redis.del('products:all');
 
+        this.logger.log(`Product deleted - productId: ${id}`);
         return product;
     }
 }

@@ -1,18 +1,26 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RedisClientType } from 'redis';
+import { CustomLogger } from '../logger/custom-logger.service';
 
 @Injectable()
 export class CategoriesService {
+    private logger = new CustomLogger('CategoriesService');
+
     constructor(
         private prisma: PrismaService,
         @Inject('REDIS_CLIENT') private redis: RedisClientType,
     ) { }
 
-    create(name: string) {
-        return this.prisma.category.create({
+    async create(name: string) {
+        this.logger.log(`Creating category: ${name}`);
+
+        const category = await this.prisma.category.create({
             data: { name },
         });
+
+        this.logger.log(`Category created - categoryId: ${category.id}`);
+        return category;
     }
 
     async findAll() {
