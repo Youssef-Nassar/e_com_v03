@@ -42,6 +42,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         );
 
         response.status(statusCode).json({
+            success: false,
             statusCode,
             message,
             timestamp: new Date().toISOString(),
