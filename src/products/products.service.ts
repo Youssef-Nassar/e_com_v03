@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RedisClientType } from 'redis';
 import { CustomLogger } from '../logger/custom-logger.service';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class ProductsService {
@@ -23,19 +24,38 @@ export class ProductsService {
         return product;
     }
 
-    async findAll() {
-        const cached = await this.redis.get('products:all');
+    async findAll(pagination: PaginationDto) {
+        const { page, limit } = pagination;
+        const skip = (page - 1) * limit;
+        const cacheKey = `products:page:${page}:limit:${limit}`;
+
+        const cached = await this.redis.get(cacheKey);
         if (cached) {
             return JSON.parse(cached);
         }
 
-        const products = await this.prisma.product.findMany({
-            include: { category: true },
-        });
+        const [products, total] = await Promise.all([
+            this.prisma.product.findMany({
+                include: { category: true },
+                skip,
+                take: limit,
+            }),
+            this.prisma.product.count(),
+        ]);
 
-        await this.redis.set('products:all', JSON.stringify(products), { EX: 300 });
+        const result = {
+            data: products,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+            },
+        };
 
-        return products;
+        await this.redis.set(cacheKey, JSON.stringify(result), { EX: 300 });
+
+        return result;
     }
 
     async findOne(id: string) {

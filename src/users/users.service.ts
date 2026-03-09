@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RedisClientType } from 'redis';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class UsersService {
@@ -9,17 +10,34 @@ export class UsersService {
         @Inject('REDIS_CLIENT') private redis: RedisClientType,
     ) { }
 
-    async findAll() {
-        const cached = await this.redis.get('users:all');
+    async findAll(pagination: PaginationDto) {
+        const { page, limit } = pagination;
+        const skip = (page - 1) * limit;
+        const cacheKey = `users:page:${page}:limit:${limit}`;
+
+        const cached = await this.redis.get(cacheKey);
         if (cached) {
             return JSON.parse(cached);
         }
 
-        const users = await this.prisma.user.findMany();
+        const [users, total] = await Promise.all([
+            this.prisma.user.findMany({ skip, take: limit }),
+            this.prisma.user.count(),
+        ]);
 
-        await this.redis.set('users:all', JSON.stringify(users), { EX: 300 });
+        const result = {
+            data: users,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+            },
+        };
 
-        return users;
+        await this.redis.set(cacheKey, JSON.stringify(result), { EX: 300 });
+
+        return result;
     }
 
     async findOne(id: number) {

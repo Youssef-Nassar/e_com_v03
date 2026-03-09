@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import type { RedisClientType } from 'redis';
 import { CustomLogger } from '../logger/custom-logger.service';
+import { PaginationDto } from '../common/dto/pagination.dto';
 
 @Injectable()
 export class OrdersService {
@@ -60,20 +61,39 @@ export class OrdersService {
         return order;
     }
 
-    async findAll(userId: number) {
-        const cached = await this.redis.get(`orders:${userId}`);
+    async findAll(userId: number, pagination: PaginationDto) {
+        const { page, limit } = pagination;
+        const skip = (page - 1) * limit;
+        const cacheKey = `orders:${userId}:page:${page}:limit:${limit}`;
+
+        const cached = await this.redis.get(cacheKey);
         if (cached) {
             return JSON.parse(cached);
         }
 
-        const orders = await this.prisma.order.findMany({
-            where: { userId },
-            include: { items: true },
-        });
+        const [orders, total] = await Promise.all([
+            this.prisma.order.findMany({
+                where: { userId },
+                include: { items: true },
+                skip,
+                take: limit,
+            }),
+            this.prisma.order.count({ where: { userId } }),
+        ]);
 
-        await this.redis.set(`orders:${userId}`, JSON.stringify(orders), { EX: 300 });
+        const result = {
+            data: orders,
+            meta: {
+                total,
+                page,
+                limit,
+                totalPages: Math.ceil(total / limit),
+            },
+        };
 
-        return orders;
+        await this.redis.set(cacheKey, JSON.stringify(result), { EX: 300 });
+
+        return result;
     }
 
     async findOne(id: string) {
